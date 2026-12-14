@@ -1415,6 +1415,19 @@ export default function bellwetherExtension(pi: ExtensionAPI) {
             }
           }
 
+          // fleet issues #19 and #23: a Muster worker minutes after launch got a pane.current record with an empty
+          // workspace_id while `herdr pane get` on the same HERDR_PANE_ID answered correctly. Ask by id once.
+          if (!params.workspace && callerPaneId && (!current || !stringField(current, "workspace_id"))) {
+            try {
+              const byId = await paneById(client, callerPaneId, signal);
+              if (stringField(byId, "workspace_id")) current = byId;
+            } catch (error) {
+              partialFailures.push({
+                part: "current",
+                error: primaryErrorDetails(error, "pane.get", signal?.aborted),
+              });
+            }
+          }
           const workspaceId =
             params.workspace ?? (current ? stringField(current, "workspace_id") : undefined);
           if (!workspaceId) {

@@ -1972,6 +1972,34 @@ describe("Herdr 0.7.5 action parity", () => {
     }
   });
 
+  // fleet issues #19 and #23: pane.current answered with an empty workspace_id minutes after a Muster launch.
+  test("overview asks pane.get by HERDR_PANE_ID when pane.current lacks a workspace", async () => {
+    const server = await startFakeHerdrServer((request, socket) => {
+      if (request.method === "pane.current") {
+        socket.end(success(request, { type: "pane_current", pane: paneInfo({ pane_id: "w3:p1", workspace_id: "" }) }));
+      } else if (request.method === "pane.get") {
+        socket.end(success(request, { type: "pane_info", pane: paneInfo({ pane_id: "w3:p1", workspace_id: "w3" }) }));
+      } else if (request.method === "pane.list") {
+        socket.end(success(request, { type: "pane_list", panes: [paneInfo({ pane_id: "w3:p1", workspace_id: "w3" })] }));
+      } else if (request.method === "agent.list") {
+        socket.end(success(request, { type: "agent_list", agents: [] }));
+      } else {
+        socket.end(success(request, resultForMethod(request.method)));
+      }
+    });
+    servers.push(server);
+    process.env.HERDR_SOCKET_PATH = server.socketPath;
+    process.env.HERDR_PANE_ID = "w3:p1";
+    const layout = harness().tools.get("herdr_layout");
+    if (!layout) throw new Error("herdr_layout missing");
+
+    const result = await layout.execute("overview-call", { action: "overview" }, undefined, undefined, context());
+
+    expect(result.details).toMatchObject({ ok: true, scope: { workspaceId: "w3" } });
+    expect(server.requests.find((request) => request.method === "pane.get")?.params).toEqual({ pane_id: "w3:p1" });
+    expect(server.requests.find((request) => request.method === "pane.list")?.params).toEqual({ workspace_id: "w3" });
+  });
+
   test("overview keeps an explicit workspace when caller lookup fails and exposes partial failures", async () => {
     const server = await startFakeHerdrServer((request, socket) => {
       if (request.method === "pane.current") {
