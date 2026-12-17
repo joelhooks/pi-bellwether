@@ -285,6 +285,13 @@ function recordArray(record: JsonRecord, key: string): JsonRecord[] {
   return value;
 }
 
+/** Drop optional string fields a caller sent as "" or whitespace; models often fill every field. */
+function withoutBlankStrings<T extends object>(params: T): T {
+  return Object.fromEntries(
+    Object.entries(params).filter(([, value]) => typeof value !== "string" || value.trim() !== ""),
+  ) as T;
+}
+
 function stringField(record: JsonRecord, key: string): string | undefined {
   const value = record[key];
   return typeof value === "string" ? value : undefined;
@@ -1355,7 +1362,10 @@ export default function bellwetherExtension(pi: ExtensionAPI) {
       "Create, name, and inspect Herdr terminal topology. Overview is a bounded caller-scoped snapshot. Workspaces contain tabs and tabs contain panes. Layout actions are bounded direct socket requests and never start an agent or ordinary command.",
     promptSnippet: "Inspect or create Herdr workspaces, tabs, and panes",
     parameters: herdrLayoutParameters,
-    async execute(_id, params, signal) {
+    async execute(_id, rawParams, signal) {
+      // Fleet issues #19, #23: GPT callers send every optional field, blank. `workspace: ""` then
+      // beat the caller fallback (`??`) and overview refused. A blank optional string means absent.
+      const params = withoutBlankStrings(rawParams);
       switch (params.action) {
         case "current": {
           const pane = await currentPane(client, signal);

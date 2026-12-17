@@ -2000,6 +2000,37 @@ describe("Herdr 0.7.5 action parity", () => {
     expect(server.requests.find((request) => request.method === "pane.list")?.params).toEqual({ workspace_id: "w3" });
   });
 
+  // fleet issues #19, #23: the exact arguments a GPT worker sent; blank workspace beat the caller fallback.
+  test("overview treats blank optional fields as absent", async () => {
+    const server = await startFakeHerdrServer((request, socket) => {
+      if (request.method === "pane.current") {
+        socket.end(success(request, { type: "pane_current", pane: paneInfo({ pane_id: "w4:p1", workspace_id: "w4" }) }));
+      } else if (request.method === "pane.list") {
+        socket.end(success(request, { type: "pane_list", panes: [paneInfo({ pane_id: "w4:p1", workspace_id: "w4" })] }));
+      } else if (request.method === "agent.list") {
+        socket.end(success(request, { type: "agent_list", agents: [] }));
+      } else {
+        socket.end(success(request, resultForMethod(request.method)));
+      }
+    });
+    servers.push(server);
+    process.env.HERDR_SOCKET_PATH = server.socketPath;
+    process.env.HERDR_PANE_ID = "w4:p1";
+    const layout = harness().tools.get("herdr_layout");
+    if (!layout) throw new Error("herdr_layout missing");
+
+    const result = await layout.execute(
+      "overview-call",
+      { action: "overview", workspace: "", tab: "", pane: "", label: "", direction: "right", cwd: "", focus: false },
+      undefined,
+      undefined,
+      context(),
+    );
+
+    expect(result.details).toMatchObject({ ok: true, scope: { workspaceId: "w4" } });
+    expect(server.requests.find((request) => request.method === "pane.list")?.params).toEqual({ workspace_id: "w4" });
+  });
+
   test("overview keeps an explicit workspace when caller lookup fails and exposes partial failures", async () => {
     const server = await startFakeHerdrServer((request, socket) => {
       if (request.method === "pane.current") {
